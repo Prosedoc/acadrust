@@ -6684,6 +6684,21 @@ mod proxy_entity_layout_tests {
         );
     }
 
+    /// A proxy is an instance of the class it names: the class's instance
+    /// count must include it, or AutoCAD treats the class as unused and opens
+    /// the record as a plain proxy (an Express Tools RTEXT, for one).
+    #[test]
+    fn a_written_proxy_entity_counts_as_an_instance_of_its_class() {
+        let doc = CadDocument::with_version(DxfVersion::AC1032);
+        let mut writer = DwgObjectWriter::new(&doc).unwrap();
+        writer.write_extended_entity(&proxy(&doc));
+        assert_eq!(
+            writer.class_instance_counts.get(&(CLASS as i16)),
+            Some(&1),
+            "{:?}",
+            writer.class_instance_counts
+        );
+    }
     #[test]
     fn r13_and_r14_proxy_entity_holds_its_type_and_class_before_the_data() {
         for version in [DxfVersion::AC1012, DxfVersion::AC1014] {
