@@ -134,6 +134,9 @@ pub struct DwgObjectWriter<'a> {
     pub(super) class_instance_counts: HashMap<i16, i32>,
     /// Type code belonging to the record currently being assembled.
     pub(super) pending_type_code: Option<i16>,
+    /// The class a proxy record being assembled names: a proxy (type 498 or
+    /// 499) is an instance of that class, and counts towards it.
+    pub(super) pending_proxy_class: Option<i16>,
     /// False when an opaque record prevents an exact class census.
     pub(super) class_counts_complete: bool,
     /// Every handle actually emitted to the object map. Central guard against
@@ -304,6 +307,7 @@ impl<'a> DwgObjectWriter<'a> {
             visited_objects: HashSet::new(),
             class_instance_counts: HashMap::new(),
             pending_type_code: None,
+            pending_proxy_class: None,
             class_counts_complete: true,
             owner_overrides: std::collections::HashMap::new(),
             linetype_handles: std::collections::HashMap::new(),
@@ -2186,6 +2190,7 @@ impl<'a> DwgObjectWriter<'a> {
             visited_objects: HashSet::new(),
             class_instance_counts: HashMap::new(),
             pending_type_code: None,
+            pending_proxy_class: None,
             class_counts_complete: true,
             registered_handles: HashSet::with_capacity(handles.len()),
             raw_excluded_handles: self.raw_excluded_handles.clone(),

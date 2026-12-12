@@ -161,6 +161,7 @@ impl DwgObjectWriter<'_> {
         let handle_bits = raw.len() as i64 * 8 - self.writer.handle_start_bits();
         self.writer.reset();
         self.pending_type_code = None;
+        self.pending_proxy_class = None;
         (raw, handle_bits)
     }
 }

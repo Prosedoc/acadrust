@@ -754,6 +754,11 @@ impl<'a> DwgObjectWriter<'a> {
         maintenance_version: i32,
         from_dxf: bool,
     ) {
+        // The record is an instance of the class it names (a class number
+        // from 500 up; anything else names no class).
+        self.pending_proxy_class = i16::try_from(class_id)
+            .ok()
+            .filter(|class| *class >= 500);
         if !self.version.r2000_plus() {
             self.writer.write_bit_long(i32::from(record_type));
             self.writer.write_bit_long(class_id);

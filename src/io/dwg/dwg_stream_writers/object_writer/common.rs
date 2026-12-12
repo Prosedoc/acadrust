@@ -170,6 +170,7 @@ impl<'a> DwgObjectWriter<'a> {
         if !handle.is_null() && !self.registered_handles.insert(handle.value()) {
             self.writer.reset();
             self.pending_type_code = None;
+            self.pending_proxy_class = None;
             return;
         }
 
@@ -237,6 +238,9 @@ impl<'a> DwgObjectWriter<'a> {
 
         if let Some(type_code) = self.pending_type_code.take().filter(|code| *code >= 500) {
             *self.class_instance_counts.entry(type_code).or_default() += 1;
+        }
+        if let Some(class) = self.pending_proxy_class.take() {
+            *self.class_instance_counts.entry(class).or_default() += 1;
         }
 
         // 6. Reset per-object writer for the next object
