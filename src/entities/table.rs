@@ -1153,10 +1153,6 @@ impl TableCell {
         if let Some(own) = own {
             let p = own.overridden();
             for content in &mut cell.contents {
-                if p.contains(P::TEXT_HEIGHT) {
-                    content.format_override_flags |= P::TEXT_HEIGHT.bits() as i32;
-                    content.text_height = own.text_height;
-                }
                 if p.contains(P::TEXT_STYLE) {
                     content.format_override_flags |= P::TEXT_STYLE.bits() as i32;
                     content.text_style_handle = own.text_style_handle;
@@ -1193,8 +1189,15 @@ impl TableCell {
                         }
                     }
                 }
+                // The cell's own text height stays on the cell, as AutoCAD
+                // stores it: on the content it is lost when AutoCAD
+                // replaces the contents (DATALINKUPDATE of an Excel link).
                 style.override_flags = (p & !CONTENT).bits() as i32;
-                style.property_flags = P::NONE;
+                style.property_flags = p & P::TEXT_HEIGHT;
+                if p.contains(P::TEXT_HEIGHT) {
+                    style.override_flags |= P::TEXT_HEIGHT.bits() as i32;
+                    style.text_height = own.text_height;
+                }
                 style.legacy_override_bits = false;
             }
         }

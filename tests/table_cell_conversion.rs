@@ -179,3 +179,32 @@ fn binary_cells_keep_their_existing_layout() {
     assert!(matches!(converted, Cow::Borrowed(_)));
     assert_eq!(converted.as_ref(), &cell);
 }
+
+/// A legacy cell's own text height (DXF 91 bit 0x20 with 140) stays on the
+/// cell, as AutoCAD stores it. On the cell's content it is lost when AutoCAD
+/// replaces the contents, as DATALINKUPDATE does for a table linked to Excel:
+/// the cells then take the table style's text height.
+#[test]
+fn legacy_cell_text_height_stays_on_the_cell() {
+    for version in [DxfVersion::AC1024, DxfVersion::AC1027, DxfVersion::AC1032] {
+        let mut style = CellStyle::new();
+        style.override_flags = 0x20;
+        style.text_height = 0.07;
+        let (source, handle) = dxf_document_with_style(version, style);
+        assert!(cell_style(&source, handle).legacy_override_bits);
+
+        let loaded = dwg_roundtrip(&source);
+        let converted = cell_style(&loaded, handle);
+        assert!(converted.sets(CellStylePropertyFlags::TEXT_HEIGHT), "{version:?}");
+        assert!((converted.text_height - 0.07).abs() < 1e-9, "{version:?}");
+        let Some(EntityType::Table(table)) = loaded.get_entity(handle) else {
+            panic!("expected table");
+        };
+        let content = &table.rows[0].cells[0].contents[0];
+        assert_eq!(
+            content.format_override_flags & CellStylePropertyFlags::TEXT_HEIGHT.bits() as i32,
+            0,
+            "{version:?}"
+        );
+    }
+}
