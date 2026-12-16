@@ -195,7 +195,10 @@ fn legacy_cell_text_height_stays_on_the_cell() {
 
         let loaded = dwg_roundtrip(&source);
         let converted = cell_style(&loaded, handle);
-        assert!(converted.sets(CellStylePropertyFlags::TEXT_HEIGHT), "{version:?}");
+        assert!(
+            converted.sets(CellStylePropertyFlags::TEXT_HEIGHT),
+            "{version:?}"
+        );
         assert!((converted.text_height - 0.07).abs() < 1e-9, "{version:?}");
         let Some(EntityType::Table(table)) = loaded.get_entity(handle) else {
             panic!("expected table");
