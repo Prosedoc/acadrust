@@ -390,6 +390,36 @@ fn merge_contents(table: &mut Table, content: &Table) {
     }
 }
 
+/// The data maps AutoCAD keeps on the content object's columns, rows and cells
+/// (a cell's `ACAD_ROUNDTRIP_2008_CELL_CHECKSUM`) that the table read from a
+/// DWG file doesn't carry: kept when the content object is rewritten from the
+/// table. Without a cell's checksum AutoCAD rebuilds the cell's format from
+/// the older table record (DATALINKUPDATE then draws the text at the cell
+/// style's height).
+fn keep_custom_data(written: &mut Table, old: &Table) {
+    if written.rows.len() != old.rows.len() || written.columns.len() != old.columns.len() {
+        return;
+    }
+    for (column, source) in written.columns.iter_mut().zip(&old.columns) {
+        if column.custom_data_items.is_empty() {
+            column.custom_data_items.clone_from(&source.custom_data_items);
+        }
+    }
+    for (row, source_row) in written.rows.iter_mut().zip(&old.rows) {
+        if row.custom_data_items.is_empty() {
+            row.custom_data_items.clone_from(&source_row.custom_data_items);
+        }
+        if row.cells.len() != source_row.cells.len() {
+            continue;
+        }
+        for (cell, source) in row.cells.iter_mut().zip(&source_row.cells) {
+            if cell.custom_data_items.is_empty() {
+                cell.custom_data_items.clone_from(&source.custom_data_items);
+            }
+        }
+    }
+}
+
 /// Before a DXF write: every table record gets its content object and its
 /// geometry object (where each cell's content sits), written from the
 /// table as it is now (objects read from a file are brought up to date with
@@ -441,6 +471,7 @@ pub(crate) fn prepare_table_entity_roundtrip(document: &mut std::borrow::Cow<'_,
             written.common.owner_handle = object.common.owner_handle;
             written.common.reactors = object.common.reactors.clone();
             written.common.xdictionary_handle = object.common.xdictionary_handle;
+            keep_custom_data(&mut written, object);
             *object = *written;
         }
         let geometry = match roundtrip_geometry(document, handle) {
