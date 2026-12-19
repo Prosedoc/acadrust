@@ -10,8 +10,8 @@ use crate::entities::table::{CellStylePropertyFlags as P, CellType, Table, Table
 use crate::entities::EntityType;
 use crate::io::read::{push_read_diagnostic, ReadDiagnostic, ReadStage};
 use crate::objects::{
-    DataObject, DataObjectData, ObjectType, TableGeometry, TableGeometryCell, XRecord, XRecordEntry,
-    XRecordValue,
+    DataObject, DataObjectData, ObjectType, TableGeometry, TableGeometryCell, XRecord,
+    XRecordEntry, XRecordValue,
 };
 use crate::types::Handle;
 
@@ -152,7 +152,11 @@ pub(crate) fn prepare_table_recompose_data(document: &mut std::borrow::Cow<'_, C
         .named_objects_dictionary()
         .and_then(|dictionary| dictionary.get(RECOMPOSE_KEY));
     let entries: Vec<XRecordEntry> = std::iter::once(XRecordEntry::int32(90, 1))
-        .chain(targets.iter().map(|handle| XRecordEntry::handle(330, *handle)))
+        .chain(
+            targets
+                .iter()
+                .map(|handle| XRecordEntry::handle(330, *handle)),
+        )
         .collect();
     let current = existing.and_then(|record| match document.objects.get(&record) {
         Some(ObjectType::XRecord(record)) => Some(&record.entries),
@@ -390,7 +394,8 @@ fn merge_contents(table: &mut Table, content: &Table) {
     }
 }
 
-/// The data maps AutoCAD keeps on the content object's columns, rows and cells
+/// The data maps AutoCAD keeps on the content object's columns, rows and cells,
+/// and its unchanged cell styles in their R2010+ form,
 /// (a cell's `ACAD_ROUNDTRIP_2008_CELL_CHECKSUM`) that the table read from a
 /// DWG file doesn't carry: kept when the content object is rewritten from the
 /// table. Without a cell's checksum AutoCAD rebuilds the cell's format from
@@ -402,12 +407,15 @@ fn keep_custom_data(written: &mut Table, old: &Table) {
     }
     for (column, source) in written.columns.iter_mut().zip(&old.columns) {
         if column.custom_data_items.is_empty() {
-            column.custom_data_items.clone_from(&source.custom_data_items);
+            column
+                .custom_data_items
+                .clone_from(&source.custom_data_items);
         }
     }
     for (row, source_row) in written.rows.iter_mut().zip(&old.rows) {
         if row.custom_data_items.is_empty() {
-            row.custom_data_items.clone_from(&source_row.custom_data_items);
+            row.custom_data_items
+                .clone_from(&source_row.custom_data_items);
         }
         if row.cells.len() != source_row.cells.len() {
             continue;
@@ -416,8 +424,33 @@ fn keep_custom_data(written: &mut Table, old: &Table) {
             if cell.custom_data_items.is_empty() {
                 cell.custom_data_items.clone_from(&source.custom_data_items);
             }
+            if let (Some(style), Some(old)) = (cell.style.as_ref(), source.style.as_ref()) {
+                if same_as_legacy(style, old) {
+                    cell.style = Some(old.clone());
+                }
+            }
         }
     }
+}
+
+/// Whether `style`, a cell style in the legacy form (its overrides as the
+/// pre-R2010 bits, its properties set for each of them), is `old`, the content
+/// object's cell style in the R2010+ form, unchanged. The content object keeps
+/// the R2010+ form: AutoCAD reads the legacy bits there as other overrides
+/// (an Excel data link's DATALINKUPDATE then draws the text at the table
+/// style's height).
+fn same_as_legacy(
+    style: &crate::entities::table::CellStyle,
+    old: &crate::entities::table::CellStyle,
+) -> bool {
+    if !style.legacy_override_bits || old.legacy_override_bits {
+        return false;
+    }
+    let mut legacy = old.clone();
+    legacy.property_flags |= P::from_bits_truncate(old.override_flags as u32);
+    legacy.override_flags = legacy.property_override_bits();
+    legacy.legacy_override_bits = true;
+    legacy == *style
 }
 
 /// Before a DXF write: every table record gets its content object and its
