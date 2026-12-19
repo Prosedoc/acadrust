@@ -468,16 +468,17 @@ pub fn read_table_style(reader: &mut DwgMergedReader, version: DwgVersion) -> Ta
     value.modern_unknown_long2 = reader.read_bit_long();
     value.modern_cell_style_handle = Handle::from(reader.read_handle());
     let modern_style = read_named_table_cell_style(reader);
-    value.horizontal_margin = modern_style.cell_style.horizontal_margin;
-    value.vertical_margin = modern_style.cell_style.vertical_margin;
+    // A cell style without margins of its own takes AutoCAD's (0.06, the
+    // new style's), which AutoCAD writes to the DXF record's 40/41.
+    if let Some((horizontal, vertical)) = modern_style.cell_style.margins() {
+        value.horizontal_margin = horizontal;
+        value.vertical_margin = vertical;
+    }
     // The base "Table" cell style carries the table direction.
     if modern_style.cell_style.merge_flags & TableCellStyleData::FLOW_UP != 0 {
         value.flow_direction = crate::objects::TableFlowDirection::Up;
     }
-    crate::objects::apply_cell_style_to_row(
-        &mut value.data_row_style,
-        &modern_style.cell_style,
-    );
+    crate::objects::apply_cell_style_to_row(&mut value.data_row_style, &modern_style.cell_style);
     value.modern_style = Some(modern_style);
     let override_count = safe_count(reader.read_bit_long(), reader).min(64);
     value.modern_overrides.reserve(override_count as usize);
@@ -1861,7 +1862,8 @@ pub fn read_geodata(reader: &mut DwgMergedReader) -> GeoDataData {
         // A payload of raw 64-bit words follows in some records; the rest
         // (under 64 bits) is the byte padding.
         while reader.main_remaining_bits() >= 64 {
-            d.civil_trailing_words.push(reader.read_raw_double().to_bits());
+            d.civil_trailing_words
+                .push(reader.read_raw_double().to_bits());
         }
     }
     d
