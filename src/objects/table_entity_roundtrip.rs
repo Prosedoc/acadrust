@@ -394,14 +394,14 @@ fn merge_contents(table: &mut Table, content: &Table) {
     }
 }
 
-/// The data maps AutoCAD keeps on the content object's columns, rows and cells,
-/// and its unchanged cell styles in their R2010+ form,
-/// (a cell's `ACAD_ROUNDTRIP_2008_CELL_CHECKSUM`) that the table read from a
-/// DWG file doesn't carry: kept when the content object is rewritten from the
-/// table. Without a cell's checksum AutoCAD rebuilds the cell's format from
-/// the older table record (DATALINKUPDATE then draws the text at the cell
-/// style's height).
-fn keep_custom_data(written: &mut Table, old: &Table) {
+/// What AutoCAD keeps on the content object that the table read from a DWG
+/// file doesn't carry, kept when the content object is rewritten from the
+/// table: the data maps of its columns, rows and cells (a cell's
+/// `ACAD_ROUNDTRIP_2008_CELL_CHECKSUM`) and the R2010+ form of each cell style
+/// the table still has unchanged. Without them AutoCAD takes the cells as
+/// reformatted (an Excel data link's DATALINKUPDATE then draws the text at the
+/// table style's height).
+fn keep_file_data(written: &mut Table, old: &Table) {
     if written.rows.len() != old.rows.len() || written.columns.len() != old.columns.len() {
         return;
     }
@@ -504,7 +504,7 @@ pub(crate) fn prepare_table_entity_roundtrip(document: &mut std::borrow::Cow<'_,
             written.common.owner_handle = object.common.owner_handle;
             written.common.reactors = object.common.reactors.clone();
             written.common.xdictionary_handle = object.common.xdictionary_handle;
-            keep_custom_data(&mut written, object);
+            keep_file_data(&mut written, object);
             *object = *written;
         }
         let geometry = match roundtrip_geometry(document, handle) {
@@ -556,5 +556,62 @@ pub(crate) fn prepare_table_entity_roundtrip(document: &mut std::borrow::Cow<'_,
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entities::table::{CellStyle, CellValue, TableCustomData};
+    use crate::types::Vector3;
+
+    /// A content object read from AutoCAD's file: each cell with its R2010+
+    /// style and a checksum.
+    fn from_autocad() -> Table {
+        let mut table = Table::new(Vector3::new(0.0, 0.0, 0.0), 2, 2);
+        for cell in table.rows.iter_mut().flat_map(|r| r.cells.iter_mut()) {
+            let mut style = CellStyle::new();
+            style.override_flags = 660;
+            cell.style = Some(style);
+            cell.custom_data_items = vec![TableCustomData {
+                name: "ACAD_ROUNDTRIP_2008_CELL_CHECKSUM".into(),
+                value: CellValue::new(),
+            }];
+        }
+        table
+    }
+
+    /// The table as an application keeps it: each cell style in the legacy
+    /// form, no data maps.
+    fn as_legacy(table: &Table) -> Table {
+        let mut table = table.clone();
+        for cell in table.rows.iter_mut().flat_map(|r| r.cells.iter_mut()) {
+            cell.custom_data_items.clear();
+            let style = cell.style.as_mut().unwrap();
+            style.property_flags |= P::from_bits_truncate(style.override_flags as u32);
+            style.override_flags = style.property_override_bits();
+            style.legacy_override_bits = true;
+        }
+        table
+    }
+
+    #[test]
+    fn rewritten_content_keeps_autocads_checksums_and_cell_style_form() {
+        let old = from_autocad();
+        let mut written = as_legacy(&old);
+        keep_file_data(&mut written, &old);
+        assert_eq!(written.rows, old.rows);
+    }
+
+    #[test]
+    fn a_cell_style_changed_since_is_written_as_the_table_has_it() {
+        let old = from_autocad();
+        let mut written = as_legacy(&old);
+        let style = written.rows[0].cells[0].style.as_mut().unwrap();
+        style.text_height = 0.5;
+        let changed = style.clone();
+        keep_file_data(&mut written, &old);
+        assert_eq!(written.rows[0].cells[0].style.as_ref(), Some(&changed));
+        assert_eq!(written.rows[1].cells[1].style, old.rows[1].cells[1].style);
     }
 }
